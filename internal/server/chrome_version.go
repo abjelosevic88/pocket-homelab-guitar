@@ -19,20 +19,34 @@ const (
 	chromeVersionCacheKey = "songsterr:chrome-version"
 	chromeVersionTTL      = 72 * time.Hour
 	chromeVersionFallback = "157.0.0.0"
+	// A failed lookup keeps the fallback for an hour only, then tries again.
+	chromeVersionFallbackTTL = time.Hour
 )
 
+// chromeVersionFresh reports whether a cached version is still good to use.
+func chromeVersionFresh(v, at string) bool {
+	if !chromeVersionRe.MatchString(v) {
+		return false
+	}
+	t, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return false
+	}
+	ttl := chromeVersionTTL
+	if v == chromeVersionFallback {
+		ttl = chromeVersionFallbackTTL
+	}
+	return time.Since(t) < ttl
+}
+
 func (s *Server) chromeVersion(ctx context.Context) string {
-	if v, at, ok := s.store.CacheGet(ctx, chromeVersionCacheKey); ok && chromeVersionRe.MatchString(v) {
-		if t, err := time.Parse(time.RFC3339Nano, at); err == nil && time.Since(t) < chromeVersionTTL {
-			return v
-		}
+	if v, at, ok := s.store.CacheGet(ctx, chromeVersionCacheKey); ok && chromeVersionFresh(v, at) {
+		return v
 	}
 	s.chromeVersionMu.Lock()
 	defer s.chromeVersionMu.Unlock()
-	if v, at, ok := s.store.CacheGet(ctx, chromeVersionCacheKey); ok && chromeVersionRe.MatchString(v) {
-		if t, err := time.Parse(time.RFC3339Nano, at); err == nil && time.Since(t) < chromeVersionTTL {
-			return v
-		}
+	if v, at, ok := s.store.CacheGet(ctx, chromeVersionCacheKey); ok && chromeVersionFresh(v, at) {
+		return v
 	}
 	v := chromeVersionFallback
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, chromeVersionURL, nil)
