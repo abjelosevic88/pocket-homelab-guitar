@@ -21,6 +21,29 @@ var linkOffers = []core.Offer{
 	{Scope: "guitar:write", Name: "Log guitar practice", Description: "Add practice time done elsewhere (a lesson, another app). It may change nothing you logged yourself."},
 }
 
+// portable is what Pocket Move may copy out and bring in for a person
+// (docs/move.md in pocket-homelab-core); Register adds move:export/import.
+var portable = &core.Portable{
+	Exports: []core.PortableExport{
+		{Path: "/api/v1/export.json", File: "guitar.json", Kind: core.KindPocket, Title: "Your tabs with their files and parts, your practice, set lists and habit rules"},
+		{Path: "/api/v1/export.csv", File: "practice.csv", Kind: core.KindCSV, Title: "Every practice session as a table"},
+	},
+	Imports: []core.PortableImport{
+		{Path: "/api/v1/import", Kind: core.KindPocket, ContentType: "application/json", Title: "Adds the tabs, practice, set lists and habit rules from another box; what you already have is left alone"},
+	},
+}
+
+// capabilities is what Pocket Search, Pocket Day and Pocket Hub may do here
+// (docs/capabilities.md in pocket-homelab-core): one fixed route each, in
+// the shape every Pocket app answers in (capabilities.go). Register adds the
+// pocket:* offers. There is no quick line to keep: a song here is a tab
+// file, and practice needs a length.
+var capabilities = core.Capabilities{
+	Search: &core.Searchable{What: "Your guitar tabs, by song, artist, album and tag", Kinds: []string{"tab"}, Bangs: []string{"tabs", "tab", "guitar"}},
+	Day:    &core.DayFeed{Label: "Guitar", One: "session", Many: "sessions", Unit: "min", What: "The guitar practice you did that day, song by song, and the songs you marked as ones you can play"},
+	Widget: &core.Widget{Title: "Guitar practice", What: "Your practice today and this week, your days in a row and the songs you are learning"},
+}
+
 type linkRoute struct {
 	methods string
 	path    *regexp.Regexp
@@ -40,6 +63,9 @@ var errLinkScope = errors.New("outside the link's scope")
 
 // linkAllows reports whether a link token with these scopes may make this request.
 func linkAllows(scopes []string, r *http.Request) bool {
+	if portable.LinkAllows(scopes, r) || capabilities.LinkAllows(scopes, r) {
+		return true
+	}
 	for _, lr := range linkRoutes {
 		if !strings.Contains(" "+lr.methods+" ", " "+r.Method+" ") || !lr.path.MatchString(r.URL.Path) {
 			continue
