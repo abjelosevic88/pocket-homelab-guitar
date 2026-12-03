@@ -76,6 +76,9 @@ func (s *Server) chromeVersion(ctx context.Context) string {
 	return v
 }
 
+// songsterrUserAgent is an ordinary browser's User-Agent. Songsterr
+// turned away anything that named itself a bot ("HeadlessChrome", the
+// app's name) with HTTP 403 before even showing its captcha gate.
 func (s *Server) songsterrUserAgent(ctx context.Context) string {
-	return "Mozilla/5.0 (compatible; HeadlessChrome/" + s.chromeVersion(ctx) + "; " + s.cfg.UserAgent + ")"
+	return "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/" + s.chromeVersion(ctx) + " Safari/537.36"
 }

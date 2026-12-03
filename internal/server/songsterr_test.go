@@ -68,6 +68,105 @@ func TestSongsterrUploadKeepsOrigin(t *testing.T) {
 	a.expect(400, a.alice, "GET", "/api/v1/songsterr/song?url=https://example.com/", nil)
 }
 
+func TestSongsterrSongFromMetaAPI(t *testing.T) {
+	a := newApp(t, nil)
+	old := songsterrMetaURL
+	t.Cleanup(func() { songsterrMetaURL = old })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Headless") {
+			t.Errorf("user agent = %q, want a plain browser's", ua)
+		}
+		if strings.HasSuffix(r.URL.Path, "/999999999") {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":"ERR_NOT_FOUND","error":"Not Found"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"songId":27,"revisionId":10614551,"image":"ta.tpg38o.n0000000000.E2EnvAPy6M9_7MWgk3tqL5.v0-3-2-0Ci2PA5Hchb_D0Ag",
+			"title":" Stairway to Heaven ","artist":" Led Zeppelin ",
+			"tracks":[{"instrumentId":25,"instrument":"Acoustic Guitar (steel)","name":"Jimmy Page","tuning":[64,59,55,50,45,40],"hash":"guitar_nFdEB7Nk"},
+			          {"instrumentId":1024,"instrument":"Drums","name":"John Bonham","hash":"drum_X"}]}`)
+	}))
+	defer srv.Close()
+	songsterrMetaURL = srv.URL + "/api/meta/%d"
+	req, _ := http.NewRequest("GET", a.url+"/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/led-zeppelin-stairway-to-heaven-tab-s27", nil)
+	code, raw := a.do(req, a.alice)
+	if code != 200 {
+		t.Fatalf("status = %d, body = %s", code, raw)
+	}
+	var song struct {
+		SongID     int64            `json:"song_id"`
+		RevisionID int64            `json:"revision_id"`
+		Image      string           `json:"image"`
+		Title      string           `json:"title"`
+		Artist     string           `json:"artist"`
+		Tracks     []map[string]any `json:"tracks"`
+	}
+	if err := json.Unmarshal(raw, &song); err != nil {
+		t.Fatal(err)
+	}
+	if song.SongID != 27 || song.RevisionID != 10614551 || song.Image == "" || song.Title != "Stairway to Heaven" || song.Artist != "Led Zeppelin" || len(song.Tracks) != 2 {
+		t.Fatalf("song = %+v", song)
+	}
+	// each track carries its place in the list: the converter addresses parts by it
+	for i, want := range []float64{0, 1} {
+		if song.Tracks[i]["partId"] != want {
+			t.Fatalf("track %d partId = %v", i, song.Tracks[i]["partId"])
+		}
+	}
+	// a song the meta API does not know still reads as Songsterr's fault
+	a.expect(502, a.alice, "GET", "/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/ghost-song-tab-s999999999", nil)
+}
+
+func TestSongsterrSongOddTracksAndIds(t *testing.T) {
+	a := newApp(t, nil)
+	old := songsterrMetaURL
+	t.Cleanup(func() { songsterrMetaURL = old })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/88888"): // a tracks list that is not a list must not crash the handler
+			_, _ = io.WriteString(w, `{"revisionId":2,"image":"guitar_nFdEB7Nk","title":"T","artist":"A","tracks":{"a":1}}`)
+		case strings.HasSuffix(r.URL.Path, "/88889"): // a partId Songsterr did send wins over the list position; nulls are skipped
+			_, _ = io.WriteString(w, `{"revisionId":2,"image":"guitar_nFdEB7Nk","title":"T","artist":"A",
+				"tracks":[null,{"instrumentId":25,"partId":5},{"instrumentId":1024}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":"ERR_NOT_FOUND","error":"Not Found"}`)
+		}
+	}))
+	defer srv.Close()
+	songsterrMetaURL = srv.URL + "/api/meta/%d"
+	req, _ := http.NewRequest("GET", a.url+"/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/x-x-tab-s88889", nil)
+	code, raw := a.do(req, a.alice)
+	if code != 200 {
+		t.Fatalf("status = %d, body = %s", code, raw)
+	}
+	var song struct {
+		Tracks []map[string]any `json:"tracks"`
+	}
+	if err := json.Unmarshal(raw, &song); err != nil {
+		t.Fatal(err)
+	}
+	if len(song.Tracks) != 2 || song.Tracks[0]["partId"] != float64(5) || song.Tracks[1]["partId"] != float64(2) {
+		t.Fatalf("tracks = %+v", song.Tracks)
+	}
+	// a null tracks list is Songsterr's fault, not a panic
+	a.expect(502, a.alice, "GET", "/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/x-x-tab-s88888", nil)
+	// a made-up song number is refused before any request
+	a.expect(400, a.alice, "GET", "/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/x-x-tab-s0", nil)
+}
+
+func TestSongsterrImageValidation(t *testing.T) {
+	// Songsterr's image names have dots in them now
+	if !validSongsterrImage("ta.tpg38o.n0000000000.E2EnvAPy6M9_7MWgk3tqL5.v0-3-2-0Ci2PA5Hchb_D0Ag") {
+		t.Fatal("real image name refused")
+	}
+	for _, bad := range []string{"../../etc/passwd", "a..b", "", "x/y", strings.Repeat("a", 141)} {
+		if validSongsterrImage(bad) {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}
+
 func TestSongsterrChromeVersionCached(t *testing.T) {
 	a := newApp(t, nil)
 	old := chromeVersionURL
@@ -80,7 +179,7 @@ func TestSongsterrChromeVersionCached(t *testing.T) {
 	defer srv.Close()
 	chromeVersionURL = srv.URL
 	for i := 0; i < 3; i++ {
-		if ua := a.s.songsterrUserAgent(context.Background()); !strings.Contains(ua, "HeadlessChrome/158.0.8127.36") {
+		if ua := a.s.songsterrUserAgent(context.Background()); !strings.Contains(ua, "Chrome/158.0.8127.36 Safari/537.36") {
 			t.Fatalf("user agent = %q", ua)
 		}
 	}
@@ -98,7 +197,7 @@ func TestSongsterrChromeVersionFallback(t *testing.T) {
 	}))
 	defer srv.Close()
 	chromeVersionURL = srv.URL
-	if ua := a.s.songsterrUserAgent(context.Background()); !strings.Contains(ua, "HeadlessChrome/"+chromeVersionFallback) {
+	if ua := a.s.songsterrUserAgent(context.Background()); !strings.Contains(ua, "Chrome/"+chromeVersionFallback+" Safari/537.36") {
 		t.Fatalf("user agent = %q", ua)
 	}
 }
