@@ -56,7 +56,11 @@ func (s *Server) handleSongsterrSong(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "that is not the address of a Songsterr tab (it looks like songsterr.com/a/wsa/…-tab-s12345)")
 		return
 	}
-	id, _ := strconv.Atoi(m[1])
+	id, err := strconv.Atoi(m[1])
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "that is not the address of a Songsterr tab (it looks like songsterr.com/a/wsa/…-tab-s12345)")
+		return
+	}
 	b, code, err := s.songsterrGet(r.Context(), fmt.Sprintf(songsterrMetaURL, id), "application/json", 8<<20)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "Songsterr did not answer: "+err.Error())
@@ -77,16 +81,32 @@ func (s *Server) handleSongsterrSong(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "could not read Songsterr's song data")
 		return
 	}
-	if meta.RevisionID == 0 || !validSongsterrImage(meta.Image) {
+	if meta.RevisionID == 0 {
 		writeErr(w, http.StatusBadGateway, "Songsterr's song data is missing the revision of the tab")
 		return
 	}
+	if !validSongsterrImage(meta.Image) {
+		writeErr(w, http.StatusBadGateway, "Songsterr's song data has no usable image name (has Songsterr renamed its images?)")
+		return
+	}
 	// the converter addresses each track by its place in the list; the
-	// meta API leaves the part number out, the old state script had it
-	tracks := []map[string]any{}
-	_ = json.Unmarshal(meta.Tracks, &tracks)
-	for i := range tracks {
-		tracks[i]["partId"] = i
+	// meta API leaves the part number out, the old state script had it.
+	// Keep a partId Songsterr did send, skip what we cannot read.
+	var raw []json.RawMessage
+	if err := json.Unmarshal(meta.Tracks, &raw); err != nil {
+		writeErr(w, http.StatusBadGateway, "could not read Songsterr's song data")
+		return
+	}
+	tracks := make([]map[string]any, 0, len(raw))
+	for i, r := range raw {
+		var t map[string]any
+		if err := json.Unmarshal(r, &t); err != nil || t == nil {
+			continue
+		}
+		if _, ok := t["partId"]; !ok {
+			t["partId"] = i
+		}
+		tracks = append(tracks, t)
 	}
 	out, err := json.Marshal(tracks)
 	if err != nil {
@@ -104,9 +124,6 @@ func (s *Server) songsterrGet(ctx context.Context, u string, accept string, limi
 	}
 	req.Header.Set("User-Agent", s.songsterrUserAgent(ctx))
 	req.Header.Set("Accept", accept)
-	if strings.Contains(accept, "text/html") || accept == "*/*" {
-		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
-	}
 	req.Header.Set("Referer", "https://www.songsterr.com/a/wsa/")
 	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {

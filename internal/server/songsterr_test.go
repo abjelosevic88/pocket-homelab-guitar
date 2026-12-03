@@ -117,6 +117,44 @@ func TestSongsterrSongFromMetaAPI(t *testing.T) {
 	a.expect(502, a.alice, "GET", "/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/ghost-song-tab-s999999999", nil)
 }
 
+func TestSongsterrSongOddTracksAndIds(t *testing.T) {
+	a := newApp(t, nil)
+	old := songsterrMetaURL
+	t.Cleanup(func() { songsterrMetaURL = old })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/88888"): // a tracks list that is not a list must not crash the handler
+			_, _ = io.WriteString(w, `{"revisionId":2,"image":"guitar_nFdEB7Nk","title":"T","artist":"A","tracks":{"a":1}}`)
+		case strings.HasSuffix(r.URL.Path, "/88889"): // a partId Songsterr did send wins over the list position; nulls are skipped
+			_, _ = io.WriteString(w, `{"revisionId":2,"image":"guitar_nFdEB7Nk","title":"T","artist":"A",
+				"tracks":[null,{"instrumentId":25,"partId":5},{"instrumentId":1024}]}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"code":"ERR_NOT_FOUND","error":"Not Found"}`)
+		}
+	}))
+	defer srv.Close()
+	songsterrMetaURL = srv.URL + "/api/meta/%d"
+	req, _ := http.NewRequest("GET", a.url+"/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/x-x-tab-s88889", nil)
+	code, raw := a.do(req, a.alice)
+	if code != 200 {
+		t.Fatalf("status = %d, body = %s", code, raw)
+	}
+	var song struct {
+		Tracks []map[string]any `json:"tracks"`
+	}
+	if err := json.Unmarshal(raw, &song); err != nil {
+		t.Fatal(err)
+	}
+	if len(song.Tracks) != 2 || song.Tracks[0]["partId"] != float64(5) || song.Tracks[1]["partId"] != float64(2) {
+		t.Fatalf("tracks = %+v", song.Tracks)
+	}
+	// a null tracks list is Songsterr's fault, not a panic
+	a.expect(502, a.alice, "GET", "/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/x-x-tab-s88888", nil)
+	// a made-up song number is refused before any request
+	a.expect(400, a.alice, "GET", "/api/v1/songsterr/song?url=https://www.songsterr.com/a/wsa/x-x-tab-s0", nil)
+}
+
 func TestSongsterrImageValidation(t *testing.T) {
 	// Songsterr's image names have dots in them now
 	if !validSongsterrImage("ta.tpg38o.n0000000000.E2EnvAPy6M9_7MWgk3tqL5.v0-3-2-0Ci2PA5Hchb_D0Ag") {
