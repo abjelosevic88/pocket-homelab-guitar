@@ -2,16 +2,13 @@ package server
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 )
 
 func TestSongsterrSummary(t *testing.T) {
@@ -73,8 +70,8 @@ func TestSongsterrSongFromMetaAPI(t *testing.T) {
 	old := songsterrMetaURL
 	t.Cleanup(func() { songsterrMetaURL = old })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if ua := r.Header.Get("User-Agent"); !strings.Contains(ua, "Chrome/") || strings.Contains(ua, "Headless") {
-			t.Errorf("user agent = %q, want a plain browser's", ua)
+		if ua := r.Header.Get("User-Agent"); ua != songsterrUserAgent {
+			t.Errorf("user agent = %q, want %q", ua, songsterrUserAgent)
 		}
 		if strings.HasSuffix(r.URL.Path, "/999999999") {
 			w.WriteHeader(http.StatusNotFound)
@@ -164,79 +161,5 @@ func TestSongsterrImageValidation(t *testing.T) {
 		if validSongsterrImage(bad) {
 			t.Fatalf("accepted %q", bad)
 		}
-	}
-}
-
-func TestSongsterrChromeVersionCached(t *testing.T) {
-	a := newApp(t, nil)
-	old := chromeVersionURL
-	t.Cleanup(func() { chromeVersionURL = old })
-	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		calls++
-		_, _ = io.WriteString(w, `{"channels":{"Stable":{"version":"158.0.8127.36"}}}`)
-	}))
-	defer srv.Close()
-	chromeVersionURL = srv.URL
-	for i := 0; i < 3; i++ {
-		if ua := a.s.songsterrUserAgent(context.Background()); !strings.Contains(ua, "Chrome/158.0.8127.36 Safari/537.36") {
-			t.Fatalf("user agent = %q", ua)
-		}
-	}
-	if calls != 1 {
-		t.Fatalf("fetched %d times, want 1", calls)
-	}
-}
-
-func TestSongsterrChromeVersionFallback(t *testing.T) {
-	a := newApp(t, nil)
-	old := chromeVersionURL
-	t.Cleanup(func() { chromeVersionURL = old })
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-	chromeVersionURL = srv.URL
-	if ua := a.s.songsterrUserAgent(context.Background()); !strings.Contains(ua, "Chrome/"+chromeVersionFallback+" Safari/537.36") {
-		t.Fatalf("user agent = %q", ua)
-	}
-}
-
-func TestSongsterrChromeVersionFallbackRetriedAfterAnHour(t *testing.T) {
-	a := newApp(t, nil)
-	old := chromeVersionURL
-	t.Cleanup(func() { chromeVersionURL = old })
-	var up atomic.Bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if !up.Load() {
-			w.WriteHeader(http.StatusInternalServerError)
-			return
-		}
-		_, _ = io.WriteString(w, `{"channels":{"Stable":{"version":"158.0.8127.36"}}}`)
-	}))
-	defer srv.Close()
-	chromeVersionURL = srv.URL
-	ctx := context.Background()
-	age := func(d time.Duration) {
-		if _, err := a.s.store.DB.ExecContext(ctx, `UPDATE cache SET fetched_at = ? WHERE key = ?`, time.Now().Add(-d).UTC().Format(time.RFC3339Nano), chromeVersionCacheKey); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if v := a.s.chromeVersion(ctx); v != chromeVersionFallback {
-		t.Fatalf("version = %q, want fallback", v)
-	}
-	up.Store(true)
-	age(30 * time.Minute) // the fallback is kept within the hour
-	if v := a.s.chromeVersion(ctx); v != chromeVersionFallback {
-		t.Fatalf("version = %q, want fallback still cached", v)
-	}
-	age(61 * time.Minute) // and looked up again after it
-	if v := a.s.chromeVersion(ctx); v != "158.0.8127.36" {
-		t.Fatalf("version = %q, want fresh lookup", v)
-	}
-	up.Store(false)
-	age(2 * time.Hour) // a real version stays for 72 hours
-	if v := a.s.chromeVersion(ctx); v != "158.0.8127.36" {
-		t.Fatalf("version = %q, want cached real version", v)
 	}
 }

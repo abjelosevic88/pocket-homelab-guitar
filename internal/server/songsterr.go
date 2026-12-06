@@ -33,6 +33,12 @@ import (
 
 var songsterrURL = regexp.MustCompile(`(?i)^https?://(?:www\.)?songsterr\.com/a/wsa/[\w~%.-]*-?tab-s(\d+)`)
 
+// songsterrUserAgent names the app honestly. Songsterr refuses anything
+// that says "HeadlessChrome" (HTTP 403), but answers a self-identifying
+// client on every endpoint the import uses (the meta API, the search API
+// and the CDN), so there is no need to pass for a browser.
+const songsterrUserAgent = "PocketGuitar/1.0 (+https://github.com/abjelosevic88/pocket-homelab-guitar)"
+
 // Songsterr's meta API: the same data the tab page's state script used to carry.
 var songsterrMetaURL = "https://www.songsterr.com/api/meta/%d"
 
@@ -122,7 +128,7 @@ func (s *Server) songsterrGet(ctx context.Context, u string, accept string, limi
 	if err != nil {
 		return nil, 0, err
 	}
-	req.Header.Set("User-Agent", s.songsterrUserAgent(ctx))
+	req.Header.Set("User-Agent", songsterrUserAgent)
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Referer", "https://www.songsterr.com/a/wsa/")
 	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
@@ -265,7 +271,7 @@ func (s *Server) handleSongsterrSearch(w http.ResponseWriter, r *http.Request) {
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		req, _ := http.NewRequestWithContext(cctx, http.MethodGet, "https://www.songsterr.com/api/songs?"+url.Values{"pattern": {q}, "size": {"30"}}.Encode(), nil)
-		req.Header.Set("User-Agent", s.songsterrUserAgent(cctx))
+		req.Header.Set("User-Agent", songsterrUserAgent)
 		req.Header.Set("Accept", "application/json")
 		res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
 		if err != nil {
