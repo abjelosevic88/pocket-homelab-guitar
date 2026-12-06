@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -26,24 +25,112 @@ import (
 // the browser turns them into a Guitar Pro 7 file with alphaTab
 // (web/src/songsterr), then uploads it like any other tab. One song at
 // a time, on purpose: no bulk downloads.
+//
+// The tab page itself sits behind a captcha gate ("Quick check",
+// x-gate: challenge), so the page's <script id="state"> is out of
+// reach. The same data is served, uncaptchaed, by the JSON API the
+// site's own frontend uses: /api/meta/{songId} (revision, image, tracks).
 
 var songsterrURL = regexp.MustCompile(`(?i)^https?://(?:www\.)?songsterr\.com/a/wsa/[\w~%.-]*-?tab-s(\d+)`)
 
-var stateScript = regexp.MustCompile(`(?s)<script id="state"[^>]*>(.*?)</script>`)
+// songsterrUserAgent names the app honestly. Songsterr refuses anything
+// that says "HeadlessChrome" (HTTP 403), but answers a self-identifying
+// client on every endpoint the import uses (the meta API, the search API
+// and the CDN), so there is no need to pass for a browser.
+const songsterrUserAgent = "PocketGuitar/1.0 (+https://github.com/abjelosevic88/pocket-homelab-guitar)"
+
+// Songsterr's meta API: the same data the tab page's state script used to carry.
+var songsterrMetaURL = "https://www.songsterr.com/api/meta/%d"
 
 // Songsterr's two CDNs for the per-track JSON (the second is tried when the first has nothing).
 var songsterrCDNs = []string{"https://dqsljvtekg760.cloudfront.net", "https://d3d3l6a6rcgkaf.cloudfront.net"}
 
-var songsterrImage = regexp.MustCompile(`^[A-Za-z0-9_-]{1,100}$`)
+var songsterrImage = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,140}$`)
+
+// validSongsterrImage is the check for the CDN path piece: dots are part
+// of the image's name now, but ".." must never pass (it is spliced into a URL).
+func validSongsterrImage(image string) bool {
+	return !strings.Contains(image, "..") && songsterrImage.MatchString(image)
+}
+
+// handleSongsterrSong reads a song's data from Songsterr's meta API:
+// {song_id, revision_id, image, title, artist, url, tracks[]}.
+func (s *Server) handleSongsterrSong(w http.ResponseWriter, r *http.Request) {
+	u := strings.TrimSpace(r.URL.Query().Get("url"))
+	m := songsterrURL.FindStringSubmatch(u)
+	if m == nil {
+		writeErr(w, http.StatusBadRequest, "that is not the address of a Songsterr tab (it looks like songsterr.com/a/wsa/…-tab-s12345)")
+		return
+	}
+	id, err := strconv.Atoi(m[1])
+	if err != nil || id <= 0 {
+		writeErr(w, http.StatusBadRequest, "that is not the address of a Songsterr tab (it looks like songsterr.com/a/wsa/…-tab-s12345)")
+		return
+	}
+	b, code, err := s.songsterrGet(r.Context(), fmt.Sprintf(songsterrMetaURL, id), "application/json", 8<<20)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "Songsterr did not answer: "+err.Error())
+		return
+	}
+	if code != http.StatusOK {
+		writeErr(w, http.StatusBadGateway, fmt.Sprintf("Songsterr answered HTTP %d", code))
+		return
+	}
+	var meta struct {
+		RevisionID int             `json:"revisionId"`
+		Image      string          `json:"image"`
+		Title      string          `json:"title"`
+		Artist     string          `json:"artist"`
+		Tracks     json.RawMessage `json:"tracks"`
+	}
+	if err := json.Unmarshal(b, &meta); err != nil {
+		writeErr(w, http.StatusBadGateway, "could not read Songsterr's song data")
+		return
+	}
+	if meta.RevisionID == 0 {
+		writeErr(w, http.StatusBadGateway, "Songsterr's song data is missing the revision of the tab")
+		return
+	}
+	if !validSongsterrImage(meta.Image) {
+		writeErr(w, http.StatusBadGateway, "Songsterr's song data has no usable image name (has Songsterr renamed its images?)")
+		return
+	}
+	// the converter addresses each track by its place in the list; the
+	// meta API leaves the part number out, the old state script had it.
+	// Keep a partId Songsterr did send, skip what we cannot read.
+	var raw []json.RawMessage
+	if err := json.Unmarshal(meta.Tracks, &raw); err != nil {
+		writeErr(w, http.StatusBadGateway, "could not read Songsterr's song data")
+		return
+	}
+	tracks := make([]map[string]any, 0, len(raw))
+	for i, r := range raw {
+		var t map[string]any
+		if err := json.Unmarshal(r, &t); err != nil || t == nil {
+			continue
+		}
+		if _, ok := t["partId"]; !ok {
+			t["partId"] = i
+		}
+		tracks = append(tracks, t)
+	}
+	out, err := json.Marshal(tracks)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "could not read Songsterr's song data")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"song_id": id, "revision_id": meta.RevisionID, "image": meta.Image,
+		"title": strings.TrimSpace(meta.Title), "artist": strings.TrimSpace(meta.Artist), "url": u, "tracks": json.RawMessage(out)})
+}
 
 func (s *Server) songsterrGet(ctx context.Context, u string, accept string, limit int64) ([]byte, int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, 0, err
 	}
-	req.Header.Set("User-Agent", s.songsterrUserAgent(ctx))
+	req.Header.Set("User-Agent", songsterrUserAgent)
 	req.Header.Set("Accept", accept)
-	req.Header.Set("Referer", "https://www.songsterr.com/")
+	req.Header.Set("Referer", "https://www.songsterr.com/a/wsa/")
 	res, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return nil, 0, err
@@ -53,59 +140,6 @@ func (s *Server) songsterrGet(ctx context.Context, u string, accept string, limi
 	return b, res.StatusCode, err
 }
 
-// handleSongsterrSong reads a tab page: {song_id, revision_id, image, title, artist, url, tracks[]}.
-func (s *Server) handleSongsterrSong(w http.ResponseWriter, r *http.Request) {
-	u := strings.TrimSpace(r.URL.Query().Get("url"))
-	m := songsterrURL.FindStringSubmatch(u)
-	if m == nil {
-		writeErr(w, http.StatusBadRequest, "that is not the address of a Songsterr tab (it looks like songsterr.com/a/wsa/…-tab-s12345)")
-		return
-	}
-	b, code, err := s.songsterrGet(r.Context(), u, "text/html", 8<<20)
-	if err != nil {
-		writeErr(w, http.StatusBadGateway, "Songsterr did not answer: "+err.Error())
-		return
-	}
-	if code != http.StatusOK {
-		writeErr(w, http.StatusBadGateway, fmt.Sprintf("Songsterr answered HTTP %d", code))
-		return
-	}
-	sm := stateScript.FindSubmatch(b)
-	if sm == nil {
-		writeErr(w, http.StatusBadGateway, "Songsterr's page has no song data (is this a tab page?)")
-		return
-	}
-	var st struct {
-		Meta struct {
-			Current struct {
-				SongID     int             `json:"songId"`
-				RevisionID int             `json:"revisionId"`
-				Image      string          `json:"image"`
-				Title      string          `json:"title"`
-				Artist     string          `json:"artist"`
-				Tracks     json.RawMessage `json:"tracks"`
-			} `json:"current"`
-		} `json:"meta"`
-	}
-	if err := json.Unmarshal(sm[1], &st); err != nil {
-		if err := json.Unmarshal([]byte(html.UnescapeString(string(sm[1]))), &st); err != nil {
-			writeErr(w, http.StatusBadGateway, "could not read Songsterr's song data")
-			return
-		}
-	}
-	c := st.Meta.Current
-	if c.SongID == 0 || c.RevisionID == 0 || !songsterrImage.MatchString(c.Image) {
-		writeErr(w, http.StatusBadGateway, "Songsterr's song data is missing the revision of the tab")
-		return
-	}
-	tracks := c.Tracks
-	if len(tracks) == 0 || tracks[0] != '[' {
-		tracks = json.RawMessage("[]")
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"song_id": c.SongID, "revision_id": c.RevisionID, "image": c.Image,
-		"title": strings.TrimSpace(c.Title), "artist": strings.TrimSpace(c.Artist), "url": u, "tracks": tracks})
-}
-
 // handleSongsterrPart passes one track's JSON through from Songsterr's CDN.
 func (s *Server) handleSongsterrPart(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -113,7 +147,7 @@ func (s *Server) handleSongsterrPart(w http.ResponseWriter, r *http.Request) {
 	rev, err2 := strconv.Atoi(q.Get("revision"))
 	part, err3 := strconv.Atoi(q.Get("part"))
 	image := q.Get("image")
-	if err1 != nil || err2 != nil || err3 != nil || song <= 0 || rev <= 0 || part < 0 || part > 200 || !songsterrImage.MatchString(image) {
+	if err1 != nil || err2 != nil || err3 != nil || song <= 0 || rev <= 0 || part < 0 || part > 200 || !validSongsterrImage(image) {
 		writeErr(w, http.StatusBadRequest, "song, revision, image and part are needed")
 		return
 	}
@@ -237,7 +271,7 @@ func (s *Server) handleSongsterrSearch(w http.ResponseWriter, r *http.Request) {
 		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		req, _ := http.NewRequestWithContext(cctx, http.MethodGet, "https://www.songsterr.com/api/songs?"+url.Values{"pattern": {q}, "size": {"30"}}.Encode(), nil)
-		req.Header.Set("User-Agent", s.songsterrUserAgent(cctx))
+		req.Header.Set("User-Agent", songsterrUserAgent)
 		req.Header.Set("Accept", "application/json")
 		res, err := (&http.Client{Timeout: 20 * time.Second}).Do(req)
 		if err != nil {
