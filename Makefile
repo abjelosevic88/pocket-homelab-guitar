@@ -19,9 +19,9 @@ dev:                       ## backend on :8080 + vite dev server on :5173 with h
 	@echo "Starting API on :8080 and Vite on :5173 (open http://localhost:5173)"
 	@(DATA_DIR=./data DEMO_DATA=true AUTH_MODE=none LOG_LEVEL=debug go run ./cmd/pocket-guitar &) && cd web && npm run dev
 
-test:                      ## run Go tests and type-check the UI
+test:                      ## run Go and web tests, and type-check the UI
 	go vet ./... && go test ./...
-	cd web && npx tsc --noEmit
+	cd web && npx tsc --noEmit && npm test
 
 lint:
 	gofmt -l . && go vet ./...

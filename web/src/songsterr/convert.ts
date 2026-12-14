@@ -3,11 +3,9 @@
 // Ported from songsterr-downloader by Ryan Roberts (MIT License,
 // https://github.com/Metaphysics0/songsterr-downloader, commit 1bbd50e),
 // src/lib/server/services/converter/. Changes here:
-// - rests and padding are real rests (a beat without notes), not "empty"
-//   beats: alphaTab leaves empty beats out of the Guitar Pro file, which
-//   gave bars different numbers of voices and broke loading (Iron Maiden);
-// - every bar of a track gets the same number of voices, each filled to
-//   the bar's length;
+// - every bar of a track gets the same voice slots. Rests in played voices
+//   are real rests, but unused slots round-trip as empty instead of putting
+//   extra rests over the fret numbers;
 // - the drum-sound lookup is built before the song (built lazily it
 //   restarted alphaTab's id counters mid-song and the saved file shared ids
 //   between voices — the real cause of the Iron Maiden crash);
@@ -147,12 +145,24 @@ export class SongsterrConverter {
       const bar = new at.model.Bar()
       const m = revision.measures?.[i]
       const mb = score.masterBars[i]
+      const beatsByVoice = Array.from({ length: voices }, (_, v) => {
+        const src = m?.voices?.[v]
+        return (src && !src.rest ? src.beats || [] : []).map(b => this.beat(b, drums, strings))
+      })
+      const active = beatsByVoice.map(beats => beats.some(b => !b.isRest || !!b.text))
+      // In a silent bar keep one rest voice, preferring the supplied rhythm.
+      const restVoice = active.some(Boolean) ? -1 : Math.max(0, beatsByVoice.findIndex(beats => beats.length > 0))
       for (let v = 0; v < voices; v++) {
         const voice = new at.model.Voice()
-        const src = m?.voices?.[v]
-        const beats = src && !src.rest ? src.beats || [] : []
-        for (const bd of beats) voice.addBeat(this.beat(bd, drums, strings))
-        if (!voice.beats.length) this.fillWithRests(voice, mb)
+        if (active[v] || v === restVoice) {
+          for (const beat of beatsByVoice[v]) voice.addBeat(beat)
+          if (!voice.beats.length) this.fillWithRests(voice, mb)
+        } else {
+          // GPIF records this slot as -1; alphaTab restores the empty voice on read.
+          const placeholder = new at.model.Beat()
+          placeholder.isEmpty = true
+          voice.addBeat(placeholder)
+        }
         bar.addVoice(voice)
       }
       staff.addBar(bar)
