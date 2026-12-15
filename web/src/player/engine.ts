@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react'
 import { loadAlphaTab, type AlphaTab, type AT } from './alphatab'
 import { tidyScore, type FileNote } from './tidy'
-import type { Notation, ScoreLayout } from '../lib/types'
+import type { Notation, ScoreLayout, Settings } from '../lib/types'
 
 export interface ViewOptions {
   tracks: number[]          // track indexes shown
@@ -91,7 +91,7 @@ export class TabEngine {
     (this.handlers[k] as Set<(...a: unknown[]) => void> | undefined)?.forEach(fn => fn(...args))
   }
 
-  async mount(el: HTMLElement, scrollEl: HTMLElement, view: ViewOptions, data: ArrayBuffer) {
+  async mount(el: HTMLElement, scrollEl: HTMLElement, view: ViewOptions, data: ArrayBuffer, soundfont: Settings['soundfont']) {
     this.state.set({ phase: 'loading' })
     let at: AlphaTab
     try { at = await loadAlphaTab() } catch (e) {
@@ -113,7 +113,7 @@ export class TabEngine {
     const pl = settings.player
     pl.enablePlayer = true
     pl.playerMode = at.PlayerMode.EnabledSynthesizer
-    pl.soundFont = '/alphatab/soundfont/sonivox.sf2'
+    pl.soundFont = soundfont === 'musescore' ? '/assets/musescore-5b85b6c2.sf3' : '/alphatab/soundfont/sonivox.sf2'
     pl.scrollElement = scrollEl
     pl.enableCursor = true
     pl.enableAnimatedBeatCursor = true

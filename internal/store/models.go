@@ -198,9 +198,10 @@ type Settings struct {
 	WeeklyGoalDays int `json:"weekly_goal_days"`
 
 	// The player's defaults; a tab's own choices win.
-	Notation      string `json:"notation"` // tab | score | both
-	Layout        string `json:"layout"`   // page | horizontal
-	Zoom          int    `json:"zoom"`     // percent
+	Notation      string `json:"notation"`  // tab | score | both
+	SoundFont     string `json:"soundfont"` // sonivox | musescore
+	Layout        string `json:"layout"`    // page | horizontal
+	Zoom          int    `json:"zoom"`      // percent
 	CountIn       bool   `json:"count_in"`
 	Metronome     bool   `json:"metronome"`
 	SpeedStep     int    `json:"speed_step"` // percent per − / +

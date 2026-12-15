@@ -45,6 +45,7 @@ func (s *Server) publicSettings(ctx context.Context, u *store.User, st store.Set
 		"title": st.Title, "date_format": st.DateFormat, "time_format": st.TimeFormat, "week_start": st.WeekStart,
 		"daily_goal_min": st.DailyGoalMin, "weekly_goal_days": st.WeeklyGoalDays,
 		"notation": st.Notation, "layout": st.Layout, "zoom": st.Zoom, "count_in": st.CountIn, "metronome": st.Metronome, "speed_step": st.SpeedStep,
+		"soundfont":   st.SoundFont,
 		"auto_scroll": st.AutoScroll, "fretboard": st.Fretboard, "left_handed": st.LeftHanded, "score_colors": st.ScoreColors, "keep_awake": st.KeepAwake,
 		"trainer_start": st.TrainerStart, "trainer_step": st.TrainerStep, "trainer_every": st.TrainerEvery, "trainer_target": st.TrainerTarget,
 		"save_folder_id": st.SaveFolderID,
@@ -149,6 +150,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return false
 	}
 	if !pick("notation", &cur.Notation, in.Notation, []string{"tab", "score", "both"}) || !pick("layout", &cur.Layout, in.Layout, []string{"page", "horizontal"}) ||
+		!pick("soundfont", &cur.SoundFont, in.SoundFont, []string{"sonivox", "musescore"}) ||
 		!pick("score_colors", &cur.ScoreColors, in.ScoreColors, []string{"theme", "paper"}) {
 		return
 	}

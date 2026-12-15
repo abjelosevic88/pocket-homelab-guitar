@@ -6,6 +6,8 @@ COPY web/package.json web/package-lock.json* ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
+ADD --checksum=sha256:5b85b6c2c61d10b2b91cddd41efcce7b25cd31c8271d511c73afafbef20b6fa3 https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General.sf3 ./dist/assets/musescore-5b85b6c2.sf3
+ADD --checksum=sha256:5ad8d737e13c7f01f5b9674872a82a92b4ba253603e8ed14b9db12293550b4b9 https://ftp.osuosl.org/pub/musescore/soundfont/MuseScore_General/MuseScore_General_License.md ./dist/assets/musescore-5ad8d737.txt
 
 # ---------- 2. build the Go binary ----------
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build

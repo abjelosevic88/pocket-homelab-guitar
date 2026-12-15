@@ -123,7 +123,7 @@ function Player({ tabId }: { tabId: number }) {
         const buf = await res.arrayBuffer()
         if (gone || !scoreEl.current || !scrollEl.current) return
         const startTracks = p.tracks?.length ? p.tracks : p.track !== undefined ? [p.track] : [0]
-        await engine.mount(scoreEl.current, scrollEl.current, { ...fullView(), notation: p.notation ?? settings.notation ?? 'tab', layout: p.layout ?? settings.layout ?? 'page', zoom: p.zoom ?? settings.zoom ?? 100, transpose: p.transpose ?? 0, tracks: startTracks }, buf)
+        await engine.mount(scoreEl.current, scrollEl.current, { ...fullView(), notation: p.notation ?? settings.notation ?? 'tab', layout: p.layout ?? settings.layout ?? 'page', zoom: p.zoom ?? settings.zoom ?? 100, transpose: p.transpose ?? 0, tracks: startTracks }, buf, settings.soundfont)
         engine.setSpeed((p.speed ?? 100) / 100)
         engine.setMetronome(p.metronome ?? settings.metronome ?? false)
         engine.setCountIn(p.count_in ?? settings.count_in ?? false)
