@@ -156,6 +156,7 @@ function Player() {
         <SettingRow title="Left-handed fretboard"><Switch checked={f.left_handed} onChange={v => setF({ ...f, left_handed: v })} label="Left-handed" /></SettingRow>
       </Section>
       <Section title="Playing" icon="play">
+        <SettingRow title="Instrument sounds" help="Applies to all instruments when you open a tab. MuseScore General downloads about 40 MB on first use."><Segmented size="sm" label="Instrument sounds" value={f.soundfont} onChange={v => setF({ ...f, soundfont: v })} options={[{ value: 'sonivox', label: 'Sonivox' }, { value: 'musescore', label: 'MuseScore General' }]} /></SettingRow>
         <SettingRow title="Count-in" help="One bar of clicks before the song starts."><Switch checked={f.count_in} onChange={v => setF({ ...f, count_in: v })} label="Count-in" /></SettingRow>
         <SettingRow title="Metronome" help="Clicks along with the song."><Switch checked={f.metronome} onChange={v => setF({ ...f, metronome: v })} label="Metronome" /></SettingRow>
         <SettingRow title="Speed step" help="How much slower or faster the − and + buttons go (and the [ and ] keys)."><div className="row"><input type="number" min={1} max={25} value={f.speed_step} onChange={e => setF({ ...f, speed_step: Number(e.target.value) })} className="set-time" /><span className="muted small">%</span></div></SettingRow>

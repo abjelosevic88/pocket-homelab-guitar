@@ -15,7 +15,7 @@ var boxKeys = map[string]bool{"title": true, "setup_complete": true}
 // defaults returns the settings a person starts with.
 func (s *Store) defaults() Settings {
 	return Settings{Title: DefaultTitle, DateFormat: "auto", TimeFormat: "auto", WeekStart: 1,
-		DailyGoalMin: 20, WeeklyGoalDays: 5,
+		DailyGoalMin: 20, WeeklyGoalDays: 5, SoundFont: "sonivox",
 		Notation: "tab", Layout: "page", Zoom: 100, CountIn: false, Metronome: false, SpeedStep: 5, AutoScroll: true,
 		Fretboard: false, LeftHanded: false, ScoreColors: "theme", KeepAwake: true,
 		TrainerStart: 60, TrainerStep: 5, TrainerEvery: 2, TrainerTarget: 100,

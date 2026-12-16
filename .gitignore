@@ -6,6 +6,7 @@
 *.db-wal
 *.db-shm
 web/node_modules/
+web/MuseScore_General.sf3
 web/dist/*
 !web/dist/.gitkeep
 .DS_Store

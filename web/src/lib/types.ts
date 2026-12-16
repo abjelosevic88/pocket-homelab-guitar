@@ -8,6 +8,7 @@ export type Notation = 'tab' | 'score' | 'both'
 export type ScoreLayout = 'page' | 'horizontal'
 
 export interface Settings {
+  soundfont: 'sonivox' | 'musescore'
   core_configured: boolean
   core_registered?: boolean
   title: string; date_format: string; time_format: string; week_start: number

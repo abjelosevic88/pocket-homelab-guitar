@@ -2,6 +2,7 @@
 .github
 data
 web/node_modules
+web/MuseScore_General.sf3
 web/dist
 *.md
 docs

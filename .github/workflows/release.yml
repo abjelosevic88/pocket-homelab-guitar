@@ -61,6 +61,10 @@ jobs:
         with: { node-version: 22 }
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod }
+      - uses: actions/cache@v4
+        with:
+          path: web/MuseScore_General.sf3
+          key: musescore-${{ hashFiles('web/fetch-soundfont.mjs') }}
       - run: cd web && npm ci --no-audit --no-fund && npm run build
       - name: Build
         env: { GOOS: "${{ matrix.goos }}", GOARCH: "${{ matrix.goarch }}", GOARM: "${{ matrix.goarm }}", CGO_ENABLED: "0" }
@@ -68,7 +72,7 @@ jobs:
           ext=""; [ "$GOOS" = windows ] && ext=".exe"
           name="pocket-guitar_${{ github.ref_name }}_${GOOS}_${GOARCH}${GOARM:+v$GOARM}"
           go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME#v}" -o "dist/$name/pocket-guitar$ext" ./cmd/pocket-guitar
-          cp README.md LICENSE "dist/$name/"
+          cp README.md LICENSE web/public/MuseScore_General_License.txt "dist/$name/"
           cd dist && if [ "$GOOS" = windows ]; then zip -r "$name.zip" "$name"; else tar czf "$name.tar.gz" "$name"; fi
       - uses: softprops/action-gh-release@v2
         with:

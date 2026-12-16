@@ -5,7 +5,7 @@
 import { useSyncExternalStore } from 'react'
 import { loadAlphaTab, type AlphaTab, type AT } from './alphatab'
 import { tidyScore, type FileNote } from './tidy'
-import type { Notation, ScoreLayout } from '../lib/types'
+import type { Notation, ScoreLayout, Settings } from '../lib/types'
 
 export interface ViewOptions {
   tracks: number[]          // track indexes shown
@@ -78,7 +78,7 @@ export class TabEngine {
   private lastTick = 0
   private clock = { time: 0, at: 0 }
   private lastPosEmit = 0
-  private destroyed = false
+  private mountId = 0
   private view: ViewOptions | null = null
 
   on<K extends keyof EngineEvents>(k: K, fn: EngineEvents[K]): () => void {
@@ -91,14 +91,17 @@ export class TabEngine {
     (this.handlers[k] as Set<(...a: unknown[]) => void> | undefined)?.forEach(fn => fn(...args))
   }
 
-  async mount(el: HTMLElement, scrollEl: HTMLElement, view: ViewOptions, data: ArrayBuffer) {
+  async mount(el: HTMLElement, scrollEl: HTMLElement, view: ViewOptions, data: ArrayBuffer, soundfont: Settings['soundfont']) {
+    // StrictMode can run cleanup and then mount the same engine again.
+    const id = ++this.mountId
     this.state.set({ phase: 'loading' })
     let at: AlphaTab
     try { at = await loadAlphaTab() } catch (e) {
+      if (id !== this.mountId) return
       this.state.set({ phase: 'error', error: 'The tab player could not start: ' + (e as Error).message })
       return
     }
-    if (this.destroyed) return
+    if (id !== this.mountId) return
     this.at = at
     this.view = view
     const settings = new at.Settings()
@@ -113,7 +116,9 @@ export class TabEngine {
     const pl = settings.player
     pl.enablePlayer = true
     pl.playerMode = at.PlayerMode.EnabledSynthesizer
-    pl.soundFont = '/alphatab/soundfont/sonivox.sf2'
+    pl.soundFont = soundfont === 'musescore'
+      ? new URL('../../MuseScore_General.sf3', import.meta.url).href
+      : '/alphatab/soundfont/sonivox.sf2'
     pl.scrollElement = scrollEl
     pl.enableCursor = true
     pl.enableAnimatedBeatCursor = true
@@ -331,7 +336,7 @@ export class TabEngine {
   print() { (this.api as unknown as { print?: (w?: string) => void })?.print?.() }
 
   destroy() {
-    this.destroyed = true
+    this.mountId++
     this.offs.forEach(o => o())
     this.offs = []
     try { this.api?.destroy() } catch { /* already gone */ }

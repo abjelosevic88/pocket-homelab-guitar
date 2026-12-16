@@ -305,6 +305,16 @@ func TestExportImportIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestPlayerSoundFont(t *testing.T) {
+	a := newApp(t, nil)
+	const path = "/api/v1/settings"
+	a.ok(a.alice, "PUT", path, map[string]any{"soundfont": "musescore"})
+	a.expect(400, a.alice, "PUT", path, map[string]any{"soundfont": "other"})
+	if a.ok(a.alice, "GET", path, nil)["soundfont"] != "musescore" || a.ok(a.bob, "GET", path, nil)["soundfont"] != "sonivox" {
+		t.Fatal("expected a personal soundfont choice with Sonivox as default")
+	}
+}
+
 func TestSettingsPerPerson(t *testing.T) {
 	a := newApp(t, nil)
 	a.ok(a.alice, "PUT", "/api/v1/settings", map[string]any{"daily_goal_min": 45, "habits_token": "ph_secretsecret", "title": "Family Guitar", "notation": "both", "reminder_times": []string{"21:00", "07:30"}})

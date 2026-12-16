@@ -4,6 +4,8 @@ FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json* ./
 RUN npm ci --no-audit --no-fund
+COPY web/fetch-soundfont.mjs ./
+RUN node fetch-soundfont.mjs
 COPY web/ ./
 RUN npm run build
 

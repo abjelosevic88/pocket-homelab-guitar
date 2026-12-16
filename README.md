@@ -77,4 +77,6 @@ make test    # go vet, go test, tsc
 make         # web + binary
 ```
 
-The demo songs are public-domain melodies and the app's own exercises, written in alphaTex. MIT licensed. The tab rendering and playback come from [alphaTab](https://alphatab.net) (MPL-2.0) with its Sonivox soundfont.
+The demo songs are public-domain melodies and the app's own exercises, written in alphaTex. MIT licensed. The tab rendering and playback come from [alphaTab](https://alphatab.net) (MPL-2.0) with its default Sonivox soundfont. You can switch to MuseScore General v0.2 ([MIT licence and credits](https://github.com/abjelosevic88/pocket-homelab-guitar/blob/main/web/public/MuseScore_General_License.txt)) under **Settings → Player → Instrument sounds**.
+
+The first web build or dev run downloads MuseScore General (~40 MB) and verifies its SHA-256. For offline builds, put a verified copy at `web/MuseScore_General.sf3` first. Both soundfonts are served locally; the player loads only the selected one.
