@@ -317,6 +317,10 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 		http.FileServerFS(s.webFS).ServeHTTP(w, r)
 		return
 	}
+	if strings.HasPrefix(path, "assets/") {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-cache")
 	r.URL.Path = "/"
 	http.FileServerFS(s.webFS).ServeHTTP(w, r)

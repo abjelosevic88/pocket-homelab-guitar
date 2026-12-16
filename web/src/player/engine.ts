@@ -113,7 +113,9 @@ export class TabEngine {
     const pl = settings.player
     pl.enablePlayer = true
     pl.playerMode = at.PlayerMode.EnabledSynthesizer
-    pl.soundFont = soundfont === 'musescore' ? '/assets/musescore-5b85b6c2.sf3' : '/alphatab/soundfont/sonivox.sf2'
+    pl.soundFont = soundfont === 'musescore'
+      ? new URL('../../MuseScore_General.sf3', import.meta.url).href
+      : '/alphatab/soundfont/sonivox.sf2'
     pl.scrollElement = scrollEl
     pl.enableCursor = true
     pl.enableAnimatedBeatCursor = true

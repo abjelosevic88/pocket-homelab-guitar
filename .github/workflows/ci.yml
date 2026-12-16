@@ -12,6 +12,10 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
       - uses: actions/setup-go@v5
         with: { go-version-file: go.mod, cache: true }
+      - uses: actions/cache@v4
+        with:
+          path: web/MuseScore_General.sf3
+          key: musescore-${{ hashFiles('web/fetch-soundfont.mjs') }}
       - name: Build web UI
         run: cd web && npm ci --no-audit --no-fund && npm run build
       - name: Test web converter
@@ -32,6 +36,9 @@ jobs:
           curl -fsS "http://localhost:8080/api/v1/tabs?q=rising" | grep -q '"House of the Rising Sun"'
           curl -fsS http://localhost:8080/api/v1/tabs/1/file | grep -q 'tuning'
           curl -fsS http://localhost:8080/ | grep -q '<div id="root">'
+          font=$(basename web/dist/assets/MuseScore_General-*.sf3)
+          curl -fsS "http://localhost:8080/assets/$font" | cmp - web/MuseScore_General.sf3
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/assets/missing.sf3)" = 404
   docker:
     runs-on: ubuntu-latest
     needs: test
